@@ -1,0 +1,11 @@
+services:
+  dolt:
+    image: dolthub/dolt-sql-server:latest
+    container_name: runway-dolt
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - ./data/dolt:/var/lib/dolt
+    environment:
+      - DOLT_ROOT_HOST=%
