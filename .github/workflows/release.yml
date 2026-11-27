@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - platform: ubuntu-22.04
-            args: '--config src-tauri/tauri.ci.conf.json'
+            args: '--config src-tauri/tauri.ci.conf.json --verbose'
             dolt_target: 'x86_64-unknown-linux-gnu'
           - platform: macos-latest
             args: '--config src-tauri/tauri.ci.conf.json'
@@ -82,7 +82,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LDAI_COMP: xz
+          LDAI_COMP: gzip
+          LDAI_VERBOSE: 1
         with:
           tagName: ${{ inputs.tag || github.ref_name }}
           releaseName: 'Runway ${{ inputs.tag || github.ref_name }}'
