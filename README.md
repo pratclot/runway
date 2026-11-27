@@ -8,7 +8,26 @@ A 100% local, privacy-first personal finance web app built with **FastAPI + SQLi
 
 ## Quick Start
 
-### Production / Everyday Use
+### Desktop App (Linux / Cross-Platform via Tauri v2)
+Runway includes a native desktop shell built with **Tauri v2** that automatically ensures Dolt is running, starts the FastAPI backend on a local port, and opens the UI in a native window.
+
+**Build the desktop app:**
+```bash
+npm --prefix frontend run build
+cargo build --release --manifest-path src-tauri/Cargo.toml
+```
+
+**Install the Linux application menu entry (`.desktop` + icon):**
+```bash
+./desktop/install-linux-desktop.sh
+```
+
+**Run directly:**
+```bash
+./src-tauri/target/release/runway-desktop
+```
+
+### Web Mode (Production / Everyday Use)
 ```bash
 ./start.sh
 ```
@@ -64,7 +83,14 @@ expenses/
 │           └── SettingsBackup.jsx  # Base currency, buffer, FX rates, .db backup/restore
 ├── data/
 │   └── expenses.db             # Local SQLite database (auto-created on startup)
-└── start.sh                    # Single-command launcher
+├── desktop/
+│   └── install-linux-desktop.sh # Installs ~/.local/share/applications/runway.desktop + icon
+├── src-tauri/
+│   ├── Cargo.toml              # Tauri v2 desktop crate
+│   ├── tauri.conf.json         # Window, bundle, and frontendDist configuration
+│   ├── icons/                  # Cross-platform app icons (.png, .ico)
+│   └── src/lib.rs              # Launches Dolt/uvicorn backend and cleans up on exit
+└── start.sh                    # Single-command web launcher
 ```
 
 ---

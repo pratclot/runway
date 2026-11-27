@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0b0f17;
   --surface: #131a26;
   --surface-2: #1a2333;
@@ -205,14 +206,47 @@ body {
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--text);
   font-size: 13.5px;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b9bb4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  cursor: pointer;
+}
+
+select option,
+select optgroup {
+  background-color: var(--surface);
+  color: var(--text);
 }
 
 .input:focus, select:focus {
   outline: 1px solid var(--accent);
   border-color: var(--accent);
+}
+
+.branch-select {
+  width: auto;
+  padding: 2px 22px 2px 2px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  background-position: right 4px center;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.branch-select:focus {
+  outline: none;
+  border-color: transparent;
 }
 
 .form-grid {

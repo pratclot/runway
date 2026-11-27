@@ -428,21 +428,13 @@ export default function App() {
           >
             <GitBranch size={14} style={{ color: isWhatIf ? '#f59e0b' : 'var(--accent)' }} />
             <select
+              className="branch-select"
               value={activeBranch}
               onChange={(e) => handleCheckout(e.target.value)}
               aria-label="Active Dolt branch"
-              style={{
-                background: 'transparent',
-                color: 'var(--text)',
-                border: 'none',
-                fontSize: 12.5,
-                fontWeight: 600,
-                cursor: 'pointer',
-                outline: 'none',
-              }}
             >
               {(branchState.branches.length > 0 ? branchState.branches : [{ name: activeBranch }]).map((b) => (
-                <option key={b.name} value={b.name} style={{ background: '#0f172a', color: '#e2e8f0' }}>
+                <option key={b.name} value={b.name}>
                   {b.name}
                 </option>
               ))}
@@ -454,7 +446,7 @@ export default function App() {
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: 'var(--text-muted)',
+                color: 'var(--muted)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 padding: 2,
@@ -470,7 +462,7 @@ export default function App() {
                 background: showHistory ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
                 border: 'none',
                 borderRadius: 4,
-                color: showHistory ? 'var(--accent)' : 'var(--text-muted)',
+                color: showHistory ? 'var(--accent)' : 'var(--muted)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 padding: 2,

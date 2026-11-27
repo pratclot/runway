@@ -85,9 +85,9 @@ export default function SettingsBackup({ settings, onRefresh, onError, onNotice,
           {t('backupDesc')}
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <a className="btn btn-primary" href={api.downloadBackupUrl} download>
+          <button type="button" className="btn btn-primary" onClick={() => api.downloadBackup().catch((err) => setMsg({ type: 'error', text: err.message }))}>
             <Download size={15} /> {t('downloadBackup')}
-          </a>
+          </button>
           <button className="btn" onClick={() => fileInputRef.current?.click()}>
             <Upload size={15} /> {t('restoreBackup')}
           </button>

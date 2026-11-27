@@ -1,7 +1,20 @@
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
+let apiBasePromise = null;
+
+async function getApiBase() {
+  if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__?.invoke) {
+    if (!apiBasePromise) {
+      apiBasePromise = window.__TAURI_INTERNALS__.invoke('get_api_base');
+    }
+    return apiBasePromise;
+  }
+  return '';
+}
+
 async function request(url, options = {}) {
-  const res = await fetch(url, options);
+  const base = await getApiBase();
+  const res = await fetch(`${base}${url}`, options);
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -64,6 +77,23 @@ export const api = {
 
   // Backup / Restore
   downloadBackupUrl: '/api/backup/download',
+  downloadBackup: async () => {
+    const base = await getApiBase();
+    const res = await fetch(`${base}/api/backup/download`);
+    if (!res.ok) throw new Error(`Backup download failed (${res.status})`);
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : `expenses-backup-${new Date().toISOString().slice(0, 10)}.db`;
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
   restoreBackup: async (file) => {
     const form = new FormData();
     form.append('file', file);

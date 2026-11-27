@@ -19,3 +19,6 @@ frontend/dist/
 .env
 .env.*
 .DS_Store
+
+# Tauri
+src-tauri/target/
