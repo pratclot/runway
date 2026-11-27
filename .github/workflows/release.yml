@@ -21,11 +21,11 @@ jobs:
       matrix:
         include:
           - platform: ubuntu-22.04
-            args: ''
+            args: '--config src-tauri/tauri.ci.conf.json'
           - platform: macos-latest
-            args: ''
+            args: '--config src-tauri/tauri.ci.conf.json'
           - platform: windows-latest
-            args: ''
+            args: '--config src-tauri/tauri.ci.conf.json'
 
     runs-on: ${{ matrix.platform }}
 
@@ -58,8 +58,10 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      - name: Install frontend dependencies
-        run: npm --prefix frontend ci
+      - name: Install and build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
 
       - name: Build and release Tauri app
         uses: tauri-apps/tauri-action@v0
