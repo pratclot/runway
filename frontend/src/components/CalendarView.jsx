@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { fmtMoney } from '../api';
+import { getLocale } from '../i18n';
 
 export default function CalendarView({ projection, lang, t }) {
   const [monthOffset, setMonthOffset] = useState(0);
@@ -57,7 +58,7 @@ export default function CalendarView({ projection, lang, t }) {
   const viewDate = new Date(baseDate.getFullYear(), baseDate.getMonth() + monthOffset, 1);
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
-  const monthLabel = viewDate.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { month: 'long', year: 'numeric' });
+  const monthLabel = viewDate.toLocaleDateString(getLocale(lang), { month: 'long', year: 'numeric' });
   const weekdays = t('weekdays');
 
   const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7; // Mon=0

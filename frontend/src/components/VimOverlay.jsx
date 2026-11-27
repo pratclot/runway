@@ -142,7 +142,7 @@ const KEY_SECTIONS = [
     items: [
       ['b', 'Toggle new What-If branch form'],
       ['gh', 'Toggle commit history & rollback'],
-      ['gl', 'Toggle language (EN / RU)'],
+      ['gl', 'Cycle language (or :en, :ru, :es, :de, :fr, :pt, :zh, :ja, :uk)'],
       ['r', 'Refresh all data'],
     ],
   },

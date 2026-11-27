@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Calendar, CreditCard, GitBranch, GitMerge, Globe, History, LayoutDashboard, Plus, Repeat, RotateCcw, Settings, Trash2, Wallet } from 'lucide-react';
 import { api, fmtMoney } from './api';
-import { useT } from './i18n';
+import { LANGUAGES, useT } from './i18n';
 import Dashboard from './components/Dashboard';
 import CalendarView from './components/CalendarView';
 import AccountsCards from './components/AccountsCards';
@@ -149,10 +149,16 @@ export default function App() {
     }
   }
 
-  function toggleLang() {
-    const next = lang === 'ru' ? 'en' : 'ru';
+  function selectLang(next) {
     setLang(next);
     localStorage.setItem('runway_lang', next);
+  }
+
+  function toggleLang() {
+    const codes = LANGUAGES.map((l) => l.code);
+    const idx = codes.indexOf(lang);
+    const next = codes[(idx + 1) % codes.length];
+    selectLang(next);
   }
 
   async function executeVimCommand(raw) {
@@ -174,9 +180,8 @@ export default function App() {
       setHorizonDays(Number(cmd));
       setTab('dashboard');
     } else if (cmd === 'lang') toggleLang();
-    else if (cmd === 'en' || cmd === 'ru') {
-      setLang(cmd);
-      localStorage.setItem('runway_lang', cmd);
+    else if (LANGUAGES.some((l) => l.code === cmd)) {
+      selectLang(cmd);
     } else if (cmd === 'history' || cmd === 'hist') setShowHistory((v) => !v);
     else if (cmd === 'refresh' || cmd === 'r') refreshAll(horizonDays);
     else if (cmd === 'help' || cmd === 'h' || cmd === '?') setShowVimHelp(true);
@@ -404,15 +409,25 @@ export default function App() {
               </button>
             );
           })}
-          <button
+          <div
             className="nav-tab"
-            onClick={toggleLang}
-            title="Switch language / Переключить язык"
-            style={{ marginLeft: 4 }}
+            title="Language"
+            style={{ marginLeft: 4, gap: 5, cursor: 'default' }}
           >
             <Globe size={15} />
-            {lang.toUpperCase()}
-          </button>
+            <select
+              className="branch-select"
+              value={lang}
+              onChange={(e) => selectLang(e.target.value)}
+              aria-label="Language"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label} — {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div
             style={{
