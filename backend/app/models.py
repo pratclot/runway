@@ -124,3 +124,31 @@ class SettingsOut(BaseModel):
     safety_buffer: float
     updated_at: str
     fx_rates: list[FxRateOut]
+
+
+DoltBackendMode = Literal["local", "docker", "remote"]
+
+
+class DoltBackendConfigIn(BaseModel):
+    mode: DoltBackendMode = "local"
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(ge=1, le=65535)
+    user: str = Field(min_length=1, max_length=128)
+    password: str = Field(default="", max_length=255)
+    database: str = Field(min_length=1, max_length=128)
+
+    @field_validator("host", "user", "database")
+    @classmethod
+    def strip_required(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Value must not be blank")
+        return cleaned
+
+
+class DoltBackendStatusOut(DoltBackendConfigIn):
+    connected: bool
+    local_dolt_available: bool
+    docker_available: bool
+    env_overridden: bool
+    error: Optional[str] = None

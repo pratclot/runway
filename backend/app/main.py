@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+import pymysql
 
-from .db import init_db
+from .db import ensure_dolt_backend_running, get_dolt_config, init_db
 from .routers import accounts, backup, branches, cards, cashflows, projection, settings
+
+logger = logging.getLogger("runway")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
+    try:
+        ensure_dolt_backend_running(get_dolt_config())
+        init_db()
+    except (pymysql.err.OperationalError, RuntimeError, OSError) as exc:
+        logger.warning("Dolt backend unavailable at startup: %s", exc)
     yield
 
 

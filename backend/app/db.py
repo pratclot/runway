@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import shutil
+import socket
 import sqlite3
+import subprocess
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +19,24 @@ from pymysql.cursors import DictCursor
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_SQLITE_PATH = PROJECT_ROOT / "data" / "expenses.db"
 ACTIVE_BRANCH_STATE_PATH = PROJECT_ROOT / "data" / ".active_branch.json"
+DOLT_CONFIG_PATH = PROJECT_ROOT / "data" / ".dolt_config.json"
+DOLT_DATA_DIR = PROJECT_ROOT / "data" / "dolt"
+
+_managed_dolt_proc: subprocess.Popen | None = None
+
+
+def _cleanup_managed_dolt() -> None:
+    global _managed_dolt_proc
+    if _managed_dolt_proc is not None and _managed_dolt_proc.poll() is None:
+        _managed_dolt_proc.terminate()
+        try:
+            _managed_dolt_proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _managed_dolt_proc.kill()
+        _managed_dolt_proc = None
+
+
+atexit.register(_cleanup_managed_dolt)
 
 REQUIRED_TABLES = {
     "settings",
@@ -99,14 +122,172 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def get_dolt_config() -> dict[str, Any]:
-    return {
-        "host": os.environ.get("DOLT_HOST", "127.0.0.1"),
-        "port": int(os.environ.get("DOLT_PORT", "3307")),
-        "user": os.environ.get("DOLT_USER", "root"),
-        "password": os.environ.get("DOLT_PASSWORD", ""),
-        "database": os.environ.get("DOLT_DATABASE", "runway"),
+def find_dolt_binary() -> str | None:
+    env_bin = os.environ.get("RUNWAY_DOLT_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    binaries_dir = PROJECT_ROOT / "src-tauri" / "binaries"
+    if binaries_dir.is_dir():
+        for candidate in sorted(binaries_dir.glob("dolt*")):
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("dolt")
+
+
+def is_docker_available() -> bool:
+    return shutil.which("docker") is not None and (PROJECT_ROOT / "docker-compose.yml").is_file()
+
+
+def is_dolt_env_overridden() -> bool:
+    return any(
+        k in os.environ
+        for k in ("DOLT_MODE", "DOLT_HOST", "DOLT_PORT", "DOLT_USER", "DOLT_PASSWORD", "DOLT_DATABASE")
+    )
+
+
+def load_dolt_config_file() -> dict[str, Any]:
+    default_mode = "local" if find_dolt_binary() is not None else "docker"
+    defaults: dict[str, Any] = {
+        "mode": default_mode,
+        "host": "127.0.0.1",
+        "port": 3307,
+        "user": "root",
+        "password": "",
+        "database": "runway",
     }
+    if not DOLT_CONFIG_PATH.exists():
+        return defaults
+    try:
+        raw = json.loads(DOLT_CONFIG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return defaults
+        mode = raw.get("mode", defaults["mode"])
+        if mode not in ("local", "docker", "remote"):
+            mode = defaults["mode"]
+        return {
+            "mode": mode,
+            "host": str(raw.get("host") or defaults["host"]),
+            "port": int(raw.get("port") or defaults["port"]),
+            "user": str(raw.get("user") or defaults["user"]),
+            "password": str(raw.get("password") if raw.get("password") is not None else defaults["password"]),
+            "database": str(raw.get("database") or defaults["database"]),
+        }
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        return defaults
+
+
+def save_dolt_config_file(cfg: dict[str, Any]) -> None:
+    DOLT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "mode": cfg["mode"],
+        "host": cfg["host"],
+        "port": int(cfg["port"]),
+        "user": cfg["user"],
+        "password": cfg["password"],
+        "database": cfg["database"],
+    }
+    DOLT_CONFIG_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def get_dolt_config() -> dict[str, Any]:
+    cfg = load_dolt_config_file()
+    return {
+        "mode": os.environ.get("DOLT_MODE", cfg["mode"]),
+        "host": os.environ.get("DOLT_HOST", cfg["host"]),
+        "port": int(os.environ.get("DOLT_PORT", str(cfg["port"]))),
+        "user": os.environ.get("DOLT_USER", cfg["user"]),
+        "password": os.environ.get("DOLT_PASSWORD", cfg["password"]),
+        "database": os.environ.get("DOLT_DATABASE", cfg["database"]),
+    }
+
+
+def _is_tcp_open(host: str, port: int, timeout: float = 0.25) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _wait_for_tcp(host: str, port: int, timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if _is_tcp_open(host, port, timeout=0.25):
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def ensure_dolt_backend_running(cfg: dict[str, Any]) -> None:
+    """Start local or docker Dolt server when configured and not already listening."""
+    global _managed_dolt_proc
+    mode = cfg["mode"]
+    host = cfg["host"]
+    port = int(cfg["port"])
+
+    if mode == "remote":
+        return
+
+    if _is_tcp_open(host, port):
+        return
+
+    if mode == "local":
+        dolt_bin = find_dolt_binary()
+        if not dolt_bin:
+            raise RuntimeError("Local Dolt binary not found. Install dolt or use Docker/Remote mode.")
+        DOLT_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _cleanup_managed_dolt()
+        bind_host = host if host in ("127.0.0.1", "localhost", "0.0.0.0") else "127.0.0.1"
+        dolt_env = os.environ.copy()
+        dolt_env.setdefault("DOLT_ROOT_PATH", str(DOLT_DATA_DIR))
+        _managed_dolt_proc = subprocess.Popen(
+            [
+                dolt_bin,
+                "sql-server",
+                "--host",
+                bind_host,
+                "--port",
+                str(port),
+                "--data-dir",
+                str(DOLT_DATA_DIR),
+            ],
+            cwd=str(PROJECT_ROOT),
+            env=dolt_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if not _wait_for_tcp(bind_host, port, timeout_s=8.0):
+            _cleanup_managed_dolt()
+            raise RuntimeError(f"Timed out waiting for local Dolt server on {bind_host}:{port}.")
+        return
+
+    if mode == "docker":
+        if not is_docker_available():
+            raise RuntimeError("Docker or docker-compose.yml not available on this host.")
+        res = subprocess.run(
+            ["docker", "compose", "up", "-d"],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            detail = (res.stderr or res.stdout or "docker compose up failed").strip()
+            raise RuntimeError(f"Failed to start Docker Dolt: {detail}")
+        if not _wait_for_tcp(host, port, timeout_s=10.0):
+            raise RuntimeError(f"Timed out waiting for Docker Dolt server on {host}:{port}.")
+
+
+def test_dolt_connection(cfg: dict[str, Any]) -> None:
+    raw = pymysql.connect(
+        host=cfg["host"],
+        port=int(cfg["port"]),
+        user=cfg["user"],
+        password=cfg["password"],
+        connect_timeout=3,
+        autocommit=False,
+        cursorclass=DictCursor,
+    )
+    raw.close()
 
 
 def _load_active_branch_map() -> dict[str, str]:

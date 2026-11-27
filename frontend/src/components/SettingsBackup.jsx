@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { Database, Download, Plus, Save, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 
 export default function SettingsBackup({ settings, onRefresh, onError, onNotice, t }) {
@@ -7,6 +7,22 @@ export default function SettingsBackup({ settings, onRefresh, onError, onNotice,
   const [safetyBuffer, setSafetyBuffer] = useState(String(settings?.safety_buffer ?? 0));
   const [newCur, setNewCur] = useState('');
   const [newRate, setNewRate] = useState('');
+  const [doltCfg, setDoltCfg] = useState({
+    mode: 'local',
+    host: '127.0.0.1',
+    port: 3307,
+    user: 'root',
+    password: '',
+    database: 'runway',
+  });
+  const [doltMeta, setDoltMeta] = useState({
+    connected: false,
+    local_dolt_available: false,
+    docker_available: false,
+    env_overridden: false,
+    error: null,
+  });
+  const [savingDolt, setSavingDolt] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -15,6 +31,55 @@ export default function SettingsBackup({ settings, onRefresh, onError, onNotice,
       setSafetyBuffer(String(settings.safety_buffer));
     }
   }, [settings]);
+
+  useEffect(() => {
+    let active = true;
+    api.getDoltBackend()
+      .then((res) => {
+        if (!active) return;
+        setDoltCfg({
+          mode: res.mode,
+          host: res.host,
+          port: res.port,
+          user: res.user,
+          password: res.password || '',
+          database: res.database,
+        });
+        setDoltMeta({
+          connected: res.connected,
+          local_dolt_available: res.local_dolt_available,
+          docker_available: res.docker_available,
+          env_overridden: res.env_overridden,
+          error: res.error,
+        });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  async function saveDoltBackend(e) {
+    e.preventDefault();
+    setSavingDolt(true);
+    try {
+      const res = await api.updateDoltBackend({
+        ...doltCfg,
+        port: parseInt(doltCfg.port, 10) || 3307,
+      });
+      setDoltMeta({
+        connected: res.connected,
+        local_dolt_available: res.local_dolt_available,
+        docker_available: res.docker_available,
+        env_overridden: res.env_overridden,
+        error: res.error,
+      });
+      await onRefresh();
+      onNotice(t('doltSaved'));
+    } catch (err) {
+      onError(err.message);
+    } finally {
+      setSavingDolt(false);
+    }
+  }
 
   async function saveGeneral(e) {
     e.preventDefault();
@@ -93,6 +158,120 @@ export default function SettingsBackup({ settings, onRefresh, onError, onNotice,
           </button>
           <input ref={fileInputRef} type="file" accept=".db,.sqlite,.sqlite3" style={{ display: 'none' }} onChange={handleRestore} />
         </div>
+      </div>
+
+      <div className="card" style={{ gridColumn: '1 / -1' }}>
+        <div className="card-header">
+          <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Database size={16} /> {t('doltBackendTitle')}
+          </h2>
+          <span className={`badge ${doltMeta.connected ? 'badge-ok' : 'badge-danger'}`}>
+            {doltMeta.connected ? t('doltConnected') : t('doltDisconnected')}
+          </span>
+        </div>
+
+        {doltMeta.env_overridden && (
+          <p className="text-muted" style={{ fontSize: 13, marginTop: 0 }}>
+            {t('doltEnvOverride')}
+          </p>
+        )}
+        {doltMeta.error && !doltMeta.connected && (
+          <p style={{ fontSize: 13, color: 'var(--danger, #f87171)', marginTop: 0 }}>
+            {doltMeta.error}
+          </p>
+        )}
+
+        <form onSubmit={saveDoltBackend} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-grid">
+            <div className="field">
+              <label>{t('doltMode')}</label>
+              <select
+                className="input"
+                value={doltCfg.mode}
+                onChange={(e) => {
+                  const mode = e.target.value;
+                  setDoltCfg((prev) => ({
+                    ...prev,
+                    mode,
+                    host: mode === 'remote' ? prev.host : '127.0.0.1',
+                  }));
+                }}
+              >
+                <option value="local">{t('doltModeLocal')}</option>
+                <option value="docker">{t('doltModeDocker')}</option>
+                <option value="remote">{t('doltModeRemote')}</option>
+              </select>
+              {doltCfg.mode === 'local' && !doltMeta.local_dolt_available && (
+                <span className="kpi-sub" style={{ color: 'var(--warn, #fbbf24)' }}>{t('doltLocalUnavailable')}</span>
+              )}
+              {doltCfg.mode === 'docker' && !doltMeta.docker_available && (
+                <span className="kpi-sub" style={{ color: 'var(--warn, #fbbf24)' }}>{t('doltDockerUnavailable')}</span>
+              )}
+            </div>
+
+            {doltCfg.mode === 'remote' && (
+              <div className="field">
+                <label>{t('doltHost')}</label>
+                <input
+                  className="input"
+                  required
+                  value={doltCfg.host}
+                  onChange={(e) => setDoltCfg((prev) => ({ ...prev, host: e.target.value }))}
+                />
+              </div>
+            )}
+
+            <div className="field">
+              <label>{t('doltPort')}</label>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={65535}
+                required
+                value={doltCfg.port}
+                onChange={(e) => setDoltCfg((prev) => ({ ...prev, port: e.target.value }))}
+              />
+            </div>
+
+            <div className="field">
+              <label>{t('doltDatabase')}</label>
+              <input
+                className="input"
+                required
+                value={doltCfg.database}
+                onChange={(e) => setDoltCfg((prev) => ({ ...prev, database: e.target.value }))}
+              />
+            </div>
+
+            {doltCfg.mode === 'remote' && (
+              <>
+                <div className="field">
+                  <label>{t('doltUser')}</label>
+                  <input
+                    className="input"
+                    required
+                    value={doltCfg.user}
+                    onChange={(e) => setDoltCfg((prev) => ({ ...prev, user: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>{t('doltPassword')}</label>
+                  <input
+                    className="input"
+                    type="password"
+                    value={doltCfg.password}
+                    onChange={(e) => setDoltCfg((prev) => ({ ...prev, password: e.target.value }))}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          <button type="submit" className="btn btn-primary" disabled={savingDolt} style={{ alignSelf: 'flex-start' }}>
+            <Save size={15} /> {t('doltSaveConnect')}
+          </button>
+        </form>
       </div>
 
       <div className="card" style={{ gridColumn: '1 / -1' }}>

@@ -7,8 +7,14 @@ cd "$ROOT_DIR"
 PORT="${PORT:-8000}"
 VITE_PORT="${VITE_PORT:-5173}"
 
-if command -v docker >/dev/null 2>&1 && [ -f "docker-compose.yml" ]; then
-  echo "Ensuring Dolt SQL server is running..."
+DOLT_MODE="${DOLT_MODE:-}"
+if [ -z "$DOLT_MODE" ] && [ -f "data/.dolt_config.json" ]; then
+  DOLT_MODE="$("$ROOT_DIR/.venv/bin/python" -c "import json; print(json.load(open('data/.dolt_config.json')).get('mode','docker'))" 2>/dev/null || echo "docker")"
+fi
+DOLT_MODE="${DOLT_MODE:-docker}"
+
+if [ "$DOLT_MODE" = "docker" ] && command -v docker >/dev/null 2>&1 && [ -f "docker-compose.yml" ]; then
+  echo "Ensuring Dolt SQL server is running via Docker..."
   docker compose up -d
 fi
 

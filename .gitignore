@@ -22,3 +22,4 @@ frontend/dist/
 
 # Tauri
 src-tauri/target/
+src-tauri/binaries/dolt*

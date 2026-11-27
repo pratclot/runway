@@ -2,8 +2,26 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ..db import get_connection, utc_now_iso
-from ..models import FxRateIn, FxRateOut, SettingsOut, SettingsUpdate
+from ..db import (
+    ensure_dolt_backend_running,
+    find_dolt_binary,
+    get_connection,
+    get_dolt_config,
+    init_db,
+    is_docker_available,
+    is_dolt_env_overridden,
+    save_dolt_config_file,
+    test_dolt_connection,
+    utc_now_iso,
+)
+from ..models import (
+    DoltBackendConfigIn,
+    DoltBackendStatusOut,
+    FxRateIn,
+    FxRateOut,
+    SettingsOut,
+    SettingsUpdate,
+)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -69,3 +87,47 @@ def delete_fx_rate(currency: str) -> None:
         cur = conn.execute("DELETE FROM fx_rates WHERE currency = ?", (cur_code,))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Currency rate not found")
+
+
+def _build_dolt_status(cfg: dict, connected: bool, error: str | None = None) -> dict:
+    return {
+        "mode": cfg["mode"],
+        "host": cfg["host"],
+        "port": int(cfg["port"]),
+        "user": cfg["user"],
+        "password": cfg["password"],
+        "database": cfg["database"],
+        "connected": connected,
+        "local_dolt_available": find_dolt_binary() is not None,
+        "docker_available": is_docker_available(),
+        "env_overridden": is_dolt_env_overridden(),
+        "error": error,
+    }
+
+
+@router.get("/dolt-backend", response_model=DoltBackendStatusOut)
+def get_dolt_backend() -> dict:
+    cfg = get_dolt_config()
+    try:
+        test_dolt_connection(cfg)
+        return _build_dolt_status(cfg, True, None)
+    except Exception as exc:
+        return _build_dolt_status(cfg, False, str(exc))
+
+
+@router.put("/dolt-backend", response_model=DoltBackendStatusOut)
+def update_dolt_backend(payload: DoltBackendConfigIn) -> dict:
+    next_cfg = payload.model_dump()
+    try:
+        ensure_dolt_backend_running(next_cfg)
+        test_dolt_connection(next_cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    save_dolt_config_file(next_cfg)
+    effective_cfg = get_dolt_config()
+    try:
+        init_db()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Connected, but schema init failed: {exc}") from exc
+    return _build_dolt_status(effective_cfg, True, None)

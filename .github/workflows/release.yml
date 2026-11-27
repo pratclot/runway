@@ -22,10 +22,13 @@ jobs:
         include:
           - platform: ubuntu-22.04
             args: '--config src-tauri/tauri.ci.conf.json'
+            dolt_target: 'x86_64-unknown-linux-gnu'
           - platform: macos-latest
             args: '--config src-tauri/tauri.ci.conf.json'
+            dolt_target: 'aarch64-apple-darwin'
           - platform: windows-latest
             args: '--config src-tauri/tauri.ci.conf.json'
+            dolt_target: 'x86_64-pc-windows-msvc'
 
     runs-on: ${{ matrix.platform }}
 
@@ -62,6 +65,10 @@ jobs:
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
+
+      - name: Download Dolt sidecar binary
+        shell: bash
+        run: bash scripts/fetch-dolt.sh "${{ matrix.dolt_target }}"
 
       - name: Build and release Tauri app
         uses: tauri-apps/tauri-action@v0

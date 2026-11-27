@@ -57,6 +57,8 @@ export const api = {
   // Settings & FX
   getSettings: () => request('/api/settings'),
   updateSettings: (data) => request('/api/settings', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(data) }),
+  getDoltBackend: () => request('/api/settings/dolt-backend'),
+  updateDoltBackend: (data) => request('/api/settings/dolt-backend', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(data) }),
   upsertFxRate: (currency, rate_to_base) => request('/api/settings/fx', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ currency, rate_to_base }) }),
   deleteFxRate: (currency) => request(`/api/settings/fx/${encodeURIComponent(currency)}`, { method: 'DELETE' }),
 
