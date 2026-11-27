@@ -70,6 +70,14 @@ jobs:
         shell: bash
         run: bash scripts/fetch-dolt.sh "${{ matrix.dolt_target }}"
 
+      - name: Set Tauri version from tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          export VERSION="${RELEASE_TAG#v}"
+          node -e "const fs = require('fs'); const p = 'src-tauri/tauri.conf.json'; const cfg = JSON.parse(fs.readFileSync(p, 'utf8')); cfg.version = process.env.VERSION; fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');"
+
       - name: Build and release Tauri app
         uses: tauri-apps/tauri-action@v0
         env:
