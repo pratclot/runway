@@ -1,6 +1,6 @@
 # Runway — Personal Liquid Assets, Credit Cards & Cashflow Calculator
 
-A 100% local, privacy-first personal finance web app built with **FastAPI + SQLite** and **React + Vite**. Designed to answer one core question every day:
+A 100% local, privacy-first personal finance web & desktop app built with **FastAPI + Dolt** and **React + Vite**. Designed to answer one core question every day:
 
 > *How much money can I safely spend today without missing upcoming credit card due dates or bills?*
 
@@ -8,11 +8,12 @@ A 100% local, privacy-first personal finance web app built with **FastAPI + SQLi
 
 ## Quick Start
 
-### Desktop App (Linux / Cross-Platform via Tauri v2)
-Runway includes a native desktop shell built with **Tauri v2** that automatically ensures Dolt is running, starts the FastAPI backend on a local port, and opens the UI in a native window.
+### Desktop App (Linux / macOS / Windows via Tauri v2)
+Runway includes a native desktop shell built with **Tauri v2** that bundles **Dolt** as a sidecar binary (`externalBin`), automatically starts the configured Dolt backend, launches the FastAPI backend on a local port, and opens the UI in a native window.
 
 **Build the desktop app:**
 ```bash
+./scripts/fetch-dolt.sh          # downloads Dolt sidecar into src-tauri/binaries/
 npm --prefix frontend run build
 cargo build --release --manifest-path src-tauri/Cargo.toml
 ```
@@ -26,6 +27,18 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 ```bash
 ./src-tauri/target/release/runway-desktop
 ```
+
+### Dolt Backend Modes (Desktop & Web)
+In **Settings & Backup → Dolt Backend**, you can switch between three backend modes at runtime (saved to `data/.dolt_config.json`):
+
+- **Bundled / Local Dolt (`local`)**: Runs `dolt sql-server` using the bundled Tauri sidecar (desktop) or local `dolt` binary (web), storing data in `data/dolt/` with `DOLT_ROOT_PATH` isolated to `data/dolt/`.
+- **Docker Dolt (`docker`)**: Starts `dolthub/dolt-sql-server:latest` via `docker compose up -d` ([docker-compose.yml](docker-compose.yml)), mapping `127.0.0.1:3307:3306` and mounting `./data/dolt`.
+- **Remote Dolt (`remote`)**: Connects to an external Dolt SQL server (`host`, `port`, `user`, `password`, `database`).
+
+Environment variables (`DOLT_MODE`, `DOLT_HOST`, `DOLT_PORT`, `DOLT_USER`, `DOLT_PASSWORD`, `DOLT_DATABASE`) override `data/.dolt_config.json` when set.
+
+### Releases (GitHub Actions)
+Pushing a `v*` tag triggers `.github/workflows/release.yml`, which builds the frontend, downloads the platform Dolt sidecar (`scripts/fetch-dolt.sh`), caches Rust dependencies via `swatinem/rust-cache@v2`, and publishes desktop installers for Linux, macOS, and Windows.
 
 ### Web Mode (Production / Everyday Use)
 ```bash
@@ -55,10 +68,12 @@ Vite runs on **http://127.0.0.1:5173** and proxies `/api/*` to `http://127.0.0.1
 
 ```
 expenses/
+├── .github/workflows/
+│   └── release.yml             # Cross-platform Tauri release + Dolt sidecar fetch
 ├── backend/
 │   ├── app/
 │   │   ├── main.py             # FastAPI app, CORS, static serving (frontend/dist)
-│   │   ├── db.py               # SQLite schema, migrations, online backup & restore
+│   │   ├── db.py               # Dolt connection, schema init, backend config & launcher
 │   │   ├── models.py           # Pydantic v2 schemas
 │   │   ├── fx.py               # Offline FX provider + FxRateProvider interface
 │   │   ├── engine.py           # Cashflow, CC due date, trough & daily runway engine
@@ -66,12 +81,14 @@ expenses/
 │   │       ├── accounts.py     # /api/accounts CRUD + quick balance patch
 │   │       ├── cards.py        # /api/cards CRUD + balance patch + mark-paid
 │   │       ├── cashflows.py    # /api/cashflows CRUD
+│   │       ├── branches.py     # /api/branches Dolt Git what-if branching & diff
 │   │       ├── projection.py   # /api/projection?horizon_days=30|60|90|180|365
-│   │       ├── settings.py     # /api/settings + /api/settings/fx
+│   │       ├── settings.py     # /api/settings, /api/settings/fx, /api/settings/dolt-backend
 │   │       └── backup.py       # /api/backup/download & /api/backup/restore
 │   └── tests/
 │       ├── test_engine.py      # Financial engine unit tests
-│       └── test_api.py         # API CRUD + backup/restore integration tests
+│       ├── test_api.py         # API CRUD + backup/restore + Dolt branch tests
+│       └── test_dolt_backend.py # Dolt backend config & local sidecar tests
 ├── frontend/
 │   └── src/
 │       ├── api.js              # Fetch client + currency formatter
@@ -80,16 +97,21 @@ expenses/
 │           ├── CalendarView.jsx    # Monthly calendar + per-day event breakdown
 │           ├── AccountsCards.jsx   # Liquid accounts & credit cards management
 │           ├── Cashflows.jsx       # Recurring & one-off income/expenses
-│           └── SettingsBackup.jsx  # Base currency, buffer, FX rates, .db backup/restore
+│           └── SettingsBackup.jsx  # General settings, Dolt backend selector, FX, backup/restore
 ├── data/
-│   └── expenses.db             # Local SQLite database (auto-created on startup)
+│   ├── dolt/                   # Local Dolt database directory (auto-created)
+│   └── .dolt_config.json       # Selected Dolt backend mode & connection settings
 ├── desktop/
 │   └── install-linux-desktop.sh # Installs ~/.local/share/applications/runway.desktop + icon
+├── scripts/
+│   └── fetch-dolt.sh           # Downloads Dolt sidecar binary for current/target triple
 ├── src-tauri/
 │   ├── Cargo.toml              # Tauri v2 desktop crate
-│   ├── tauri.conf.json         # Window, bundle, and frontendDist configuration
+│   ├── tauri.conf.json         # Window, bundle, externalBin, and frontendDist config
+│   ├── binaries/               # Target-triple Dolt sidecar binaries (gitignored)
 │   ├── icons/                  # Cross-platform app icons (.png, .ico)
-│   └── src/lib.rs              # Launches Dolt/uvicorn backend and cleans up on exit
+│   └── src/lib.rs              # Launches Dolt sidecar/Docker & uvicorn, cleans up on exit
+├── docker-compose.yml          # Docker Dolt SQL server (dolthub/dolt-sql-server)
 └── start.sh                    # Single-command web launcher
 ```
 
