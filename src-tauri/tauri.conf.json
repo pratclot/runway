@@ -29,7 +29,8 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/dolt"
+      "binaries/dolt",
+      "binaries/runway-backend"
     ],
     "icon": [
       "icons/32x32.png",

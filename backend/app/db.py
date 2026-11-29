@@ -17,10 +17,11 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-LEGACY_SQLITE_PATH = PROJECT_ROOT / "data" / "expenses.db"
-ACTIVE_BRANCH_STATE_PATH = PROJECT_ROOT / "data" / ".active_branch.json"
-DOLT_CONFIG_PATH = PROJECT_ROOT / "data" / ".dolt_config.json"
-DOLT_DATA_DIR = PROJECT_ROOT / "data" / "dolt"
+DATA_DIR = Path(os.environ["RUNWAY_DATA_DIR"]) if os.environ.get("RUNWAY_DATA_DIR") else PROJECT_ROOT / "data"
+LEGACY_SQLITE_PATH = DATA_DIR / "expenses.db"
+ACTIVE_BRANCH_STATE_PATH = DATA_DIR / ".active_branch.json"
+DOLT_CONFIG_PATH = DATA_DIR / ".dolt_config.json"
+DOLT_DATA_DIR = DATA_DIR / "dolt"
 
 _managed_dolt_proc: subprocess.Popen | None = None
 
@@ -251,7 +252,7 @@ def ensure_dolt_backend_running(cfg: dict[str, Any]) -> None:
                 "--data-dir",
                 str(DOLT_DATA_DIR),
             ],
-            cwd=str(PROJECT_ROOT),
+            cwd=str(DOLT_DATA_DIR),
             env=dolt_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

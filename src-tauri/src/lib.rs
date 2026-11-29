@@ -15,18 +15,18 @@ fn is_project_root(path: &Path) -> bool {
     path.join("backend").join("app").join("main.py").is_file()
 }
 
-fn find_project_root() -> Result<PathBuf, String> {
+fn find_project_root() -> Option<PathBuf> {
     if let Ok(env_root) = std::env::var("RUNWAY_ROOT") {
         let p = PathBuf::from(env_root);
         if is_project_root(&p) {
-            return Ok(p);
+            return Some(p);
         }
     }
 
     if let Ok(exe) = std::env::current_exe() {
         for ancestor in exe.ancestors() {
             if is_project_root(ancestor) {
-                return Ok(ancestor.to_path_buf());
+                return Some(ancestor.to_path_buf());
             }
         }
     }
@@ -34,7 +34,7 @@ fn find_project_root() -> Result<PathBuf, String> {
     if let Ok(cwd) = std::env::current_dir() {
         for ancestor in cwd.ancestors() {
             if is_project_root(ancestor) {
-                return Ok(ancestor.to_path_buf());
+                return Some(ancestor.to_path_buf());
             }
         }
     }
@@ -42,11 +42,11 @@ fn find_project_root() -> Result<PathBuf, String> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     if let Some(parent) = manifest_dir.parent() {
         if is_project_root(parent) {
-            return Ok(parent.to_path_buf());
+            return Some(parent.to_path_buf());
         }
     }
 
-    Err("Could not locate Runway project root (backend/app/main.py). Set RUNWAY_ROOT.".into())
+    None
 }
 
 fn pick_free_port() -> Result<u16, String> {
@@ -81,7 +81,7 @@ struct DoltLaunchConfig {
     port: u16,
 }
 
-fn read_dolt_launch_config(root: &Path, has_local_dolt: bool) -> DoltLaunchConfig {
+fn read_dolt_launch_config(data_dir: &Path, has_local_dolt: bool) -> DoltLaunchConfig {
     let default_mode = if has_local_dolt { "local" } else { "docker" };
     let mut cfg = DoltLaunchConfig {
         mode: std::env::var("DOLT_MODE").unwrap_or_else(|_| default_mode.to_string()),
@@ -92,7 +92,7 @@ fn read_dolt_launch_config(root: &Path, has_local_dolt: bool) -> DoltLaunchConfi
             .unwrap_or(3307),
     };
 
-    let cfg_path = root.join("data").join(".dolt_config.json");
+    let cfg_path = data_dir.join(".dolt_config.json");
     if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
             if std::env::var("DOLT_MODE").is_err() {
@@ -121,29 +121,31 @@ fn read_dolt_launch_config(root: &Path, has_local_dolt: bool) -> DoltLaunchConfi
     cfg
 }
 
-fn find_dolt_binary(root: &Path) -> Option<PathBuf> {
+fn find_sidecar_binary(root: Option<&Path>, prefix: &str) -> Option<PathBuf> {
     #[cfg(windows)]
-    let exe_name = "dolt.exe";
+    let exe_name = format!("{prefix}.exe");
     #[cfg(not(windows))]
-    let exe_name = "dolt";
+    let exe_name = prefix.to_string();
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let sidecar = dir.join(exe_name);
+            let sidecar = dir.join(&exe_name);
             if sidecar.is_file() {
                 return Some(sidecar);
             }
         }
     }
 
-    let binaries_dir = root.join("src-tauri").join("binaries");
-    if let Ok(entries) = std::fs::read_dir(&binaries_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with("dolt") {
-                        return Some(path);
+    if let Some(root_dir) = root {
+        let binaries_dir = root_dir.join("src-tauri").join("binaries");
+        if let Ok(entries) = std::fs::read_dir(&binaries_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if name.starts_with(prefix) {
+                            return Some(path);
+                        }
                     }
                 }
             }
@@ -153,6 +155,10 @@ fn find_dolt_binary(root: &Path) -> Option<PathBuf> {
     None
 }
 
+fn find_dolt_binary(root: Option<&Path>) -> Option<PathBuf> {
+    find_sidecar_binary(root, "dolt")
+}
+
 fn is_port_open(host: &str, port: u16) -> bool {
     let Ok(addr) = format!("{host}:{port}").parse::<SocketAddr>() else {
         return false;
@@ -160,8 +166,12 @@ fn is_port_open(host: &str, port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
 }
 
-fn ensure_dolt_running(root: &Path, dolt_bin: Option<&Path>) -> Option<Child> {
-    let cfg = read_dolt_launch_config(root, dolt_bin.is_some());
+fn ensure_dolt_running(
+    root: Option<&Path>,
+    data_dir: &Path,
+    dolt_bin: Option<&Path>,
+) -> Option<Child> {
+    let cfg = read_dolt_launch_config(data_dir, dolt_bin.is_some());
     if cfg.mode == "remote" {
         return None;
     }
@@ -172,8 +182,8 @@ fn ensure_dolt_running(root: &Path, dolt_bin: Option<&Path>) -> Option<Child> {
 
     if cfg.mode == "local" {
         let bin = dolt_bin?;
-        let data_dir = root.join("data").join("dolt");
-        let _ = std::fs::create_dir_all(&data_dir);
+        let dolt_data_dir = data_dir.join("dolt");
+        let _ = std::fs::create_dir_all(&dolt_data_dir);
         let bind_host = if matches!(cfg.host.as_str(), "127.0.0.1" | "localhost" | "0.0.0.0") {
             cfg.host.as_str()
         } else {
@@ -190,9 +200,9 @@ fn ensure_dolt_running(root: &Path, dolt_bin: Option<&Path>) -> Option<Child> {
             &port_str,
             "--data-dir",
         ])
-        .arg(&data_dir)
-        .env("DOLT_ROOT_PATH", &data_dir)
-        .current_dir(root)
+        .arg(&dolt_data_dir)
+        .env("DOLT_ROOT_PATH", &dolt_data_dir)
+        .current_dir(&dolt_data_dir)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
@@ -216,37 +226,79 @@ fn ensure_dolt_running(root: &Path, dolt_bin: Option<&Path>) -> Option<Child> {
         return None;
     }
 
-    if cfg.mode == "docker" && root.join("docker-compose.yml").is_file() {
-        let _ = Command::new("docker")
-            .args(["compose", "up", "-d"])
-            .current_dir(root)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+    if cfg.mode == "docker" {
+        if let Some(root_dir) = root {
+            if root_dir.join("docker-compose.yml").is_file() {
+                let _ = Command::new("docker")
+                    .args(["compose", "up", "-d"])
+                    .current_dir(root_dir)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
     }
     None
 }
 
-fn spawn_backend(root: &Path, port: u16, dolt_bin: Option<&Path>) -> Result<Child, String> {
-    let python = find_python(root);
+fn spawn_backend(
+    root: Option<&Path>,
+    data_dir: &Path,
+    port: u16,
+    dolt_bin: Option<&Path>,
+) -> Result<Child, String> {
     let port_str = port.to_string();
+    let prefer_python = cfg!(debug_assertions) && root.is_some();
+    let sidecar = if prefer_python {
+        None
+    } else {
+        find_sidecar_binary(root, "runway-backend")
+    };
 
-    let mut cmd = Command::new(&python);
-    cmd.args([
-        "-m",
-        "uvicorn",
-        "backend.app.main:app",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        &port_str,
-    ])
-    .current_dir(root)
-    .stdout(Stdio::inherit())
-    .stderr(Stdio::inherit());
+    let (bin, args, cwd): (PathBuf, Vec<String>, PathBuf) = if let Some(backend_bin) = sidecar {
+        let cwd = root
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| data_dir.to_path_buf());
+        (
+            backend_bin,
+            vec![
+                "--host".to_string(),
+                "127.0.0.1".to_string(),
+                "--port".to_string(),
+                port_str,
+            ],
+            cwd,
+        )
+    } else if let Some(root_dir) = root {
+        let python = find_python(root_dir);
+        (
+            python,
+            vec![
+                "-m".to_string(),
+                "uvicorn".to_string(),
+                "backend.app.main:app".to_string(),
+                "--host".to_string(),
+                "127.0.0.1".to_string(),
+                "--port".to_string(),
+                port_str,
+            ],
+            root_dir.to_path_buf(),
+        )
+    } else {
+        return Err(
+            "Could not locate bundled runway-backend binary or Runway project root (backend/app/main.py).".into(),
+        );
+    };
 
-    if let Some(bin) = dolt_bin {
-        cmd.env("RUNWAY_DOLT_BIN", bin);
+    let mut cmd = Command::new(&bin);
+    cmd.args(&args)
+        .current_dir(&cwd)
+        .env("RUNWAY_DATA_DIR", data_dir)
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    if let Some(dolt) = dolt_bin {
+        cmd.env("RUNWAY_DOLT_BIN", dolt);
     }
 
     #[cfg(windows)]
@@ -257,7 +309,7 @@ fn spawn_backend(root: &Path, port: u16, dolt_bin: Option<&Path>) -> Result<Chil
     }
 
     cmd.spawn()
-        .map_err(|e| format!("Failed to start Python backend ({}): {e}", python.display()))
+        .map_err(|e| format!("Failed to start Runway backend ({}): {e}", bin.display()))
 }
 
 #[tauri::command]
@@ -286,18 +338,41 @@ fn get_api_base(state: State<'_, BackendState>) -> Result<String, String> {
     Err("Timed out waiting for Runway backend to start.".into())
 }
 
-pub fn run() {
-    let root = find_project_root().expect("Failed to locate Runway project root");
-    let port = pick_free_port().expect("Failed to allocate local port");
-    let dolt_bin = find_dolt_binary(&root);
-    let dolt_child = ensure_dolt_running(&root, dolt_bin.as_deref());
-    let child = spawn_backend(&root, port, dolt_bin.as_deref()).expect("Failed to start Runway backend");
+fn resolve_data_dir(app: &tauri::App, root: Option<&Path>) -> Result<PathBuf, String> {
+    if let Ok(env_dir) = std::env::var("RUNWAY_DATA_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
 
+    if let Some(root_dir) = root {
+        return Ok(root_dir.join("data"));
+    }
+
+    app.path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve application data directory: {e}"))
+}
+
+pub fn run() {
     let app = tauri::Builder::default()
-        .manage(BackendState {
-            port,
-            child: Mutex::new(Some(child)),
-            dolt_child: Mutex::new(dolt_child),
+        .setup(|app| {
+            let root = find_project_root();
+            let data_dir = resolve_data_dir(app, root.as_deref())?;
+            std::fs::create_dir_all(&data_dir)?;
+
+            let port = pick_free_port()?;
+            let dolt_bin = find_dolt_binary(root.as_deref());
+            let dolt_child = ensure_dolt_running(root.as_deref(), &data_dir, dolt_bin.as_deref());
+            let child = spawn_backend(root.as_deref(), &data_dir, port, dolt_bin.as_deref())?;
+
+            app.manage(BackendState {
+                port,
+                child: Mutex::new(Some(child)),
+                dolt_child: Mutex::new(dolt_child),
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_api_base])
         .build(tauri::generate_context!())
